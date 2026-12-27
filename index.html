@@ -8,7 +8,7 @@ main{max-width:1080px;margin:auto;padding:18px 16px 60px}h1{font-size:24px;margi
 .mut{color:var(--mut);font-size:14px}.row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
 .card{background:var(--card);border-radius:18px;padding:18px;min-width:0}.gap{margin-top:12px}
 .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr))}.tiles{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
-.hero{display:flex;gap:20px;align-items:center}.hero svg{width:128px;flex:none}.hero b{font-size:21px;line-height:1.25;display:block}
+.hero{text-align:center}.rings{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:16px;font-weight:650}.rings svg{max-width:120px;margin:0 auto 6px}.hero b{font-size:21px;line-height:1.25;display:block}
 .big{font-size:28px;font-weight:700;line-height:1.25;letter-spacing:-.02em}.big small{font-size:14px;font-weight:400;color:var(--mut);letter-spacing:0}
 button{font:inherit;min-height:44px;padding:8px 16px;border-radius:12px;border:1px solid var(--line);background:var(--up);color:var(--ink);cursor:pointer}
 .pri{background:var(--go);border-color:var(--go);color:#141a0a;font-weight:650}button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
@@ -50,7 +50,7 @@ async function getEnc(){
 /* ---------- demo ---------- */
 function demo(){
   let s=7;const R=()=>(s=(s*16807)%2147483647)/2147483647,days=[],workouts=[];
-  for(let i=89;i>=0;i--){const t=(90-i)/90,sl=6.6+t*.7+R()*1.6;days.push({d:back(i),rec:Math.round(35+t*20+R()*40),hrv:+(30+t*5+R()*9).toFixed(1),rhr:Math.round(72-t*5+R()*5),spo2:+(95+R()*3).toFixed(1),temp:+(33.5+R()).toFixed(1),strain:+(4+R()*9).toFixed(1),steps:Math.round(3500+t*2500+R()*3000),sleep:+sl.toFixed(2),deep:+(sl*.2).toFixed(2),rem:+(sl*.25).toFixed(2),cons:Math.round(60+R()*30),rr:+(14+R()).toFixed(1),wake:400+Math.round(R()*50),open:i===0});
+  for(let i=89;i>=0;i--){const t=(90-i)/90,sl=6.6+t*.7+R()*1.6;days.push({d:back(i),rec:Math.round(35+t*20+R()*40),hrv:+(30+t*5+R()*9).toFixed(1),rhr:Math.round(72-t*5+R()*5),spo2:+(95+R()*3).toFixed(1),temp:+(33.5+R()).toFixed(1),strain:+(4+R()*9).toFixed(1),steps:Math.round(3500+t*2500+R()*3000),sleep:+sl.toFixed(2),deep:+(sl*.2).toFixed(2),rem:+(sl*.25).toFixed(2),perf:Math.min(100,Math.round(sl*12)),cons:Math.round(60+R()*30),rr:+(14+R()).toFixed(1),wake:400+Math.round(R()*50),open:i===0});
     if(R()>.55){const g=R()>.7;workouts.push({d:back(i),sport:g?"weightlifting":"walking",min:20+Math.round(R()*25),z13:Math.round(8+R()*20),z45:0,strength:g})}}
   return{updated:new Date().toISOString(),days,workouts};
 }
@@ -146,7 +146,7 @@ function render(){
   app.innerHTML=`<div class="row"><div><h1>My Health</h1><div class="mut">${new Date().toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})} · WHOOP data from ${new Date(DATA.updated).toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"})}</div></div><div>${DEMO?`<button id="exit">Exit demo</button>`:`<button id="ref">Refresh</button> <button id="lock">Lock</button>`}</div></div>
   ${DEMO?`<div class="card note gap"><b>This is a demo.</b> These numbers are simulated, not yours.</div>`:""}
   ${!DEMO&&old>8?`<div class="card note gap"><b>Data is ${Math.round(old)} hours old.</b> Check <a style="color:var(--s)" href="${ghRepo}/actions">GitHub Actions</a> for an error.</div>`:""}
-  <div class="card hero gap"><svg viewBox="0 0 120 120" role="img" aria-label="Recovery ${f(r)} percent"><circle cx="60" cy="60" r="50" fill="none" stroke="var(--line)" stroke-width="11"/><circle cx="60" cy="60" r="50" fill="none" stroke="${r==null?"none":recCol(r)}" stroke-width="11" stroke-linecap="round" pathLength="100" stroke-dasharray="${r||0} 100" transform="rotate(-90 60 60)"/><text x="60" y="66" text-anchor="middle" style="font-size:30px;font-weight:700;fill:var(--ink)">${f(r)}%</text><text x="60" y="83" text-anchor="middle">Recovery</text></svg><div><b>${msg[0]}</b><p class="mut">${msg[1]}</p>${last.d&&last.d!==today()?`<p class="mut">Latest day: ${short(last.d)}</p>`:""}</div></div>
+  <div class="card hero gap"><div class="rings">${[["Sleep",last.perf,100,"#7ba1bb"],["Recovery",r,100,r==null?"none":recCol(r)],["Strain",last.strain,21,"#0093e7"]].map(([n,v,m,c])=>`<div><svg viewBox="0 0 120 120" role="img" aria-label="${n} ${f(v,1)} ${m===21?"of 21":"percent"}"><circle cx="60" cy="60" r="52" fill="none" stroke="var(--line)" stroke-width="9"/>${v?`<circle cx="60" cy="60" r="52" fill="none" stroke="${c}" stroke-width="9" stroke-linecap="round" pathLength="100" stroke-dasharray="${v/m*100} 100" transform="rotate(-90 60 60)"/>`:""}<text x="60" y="71" text-anchor="middle" style="font-size:32px;font-weight:700;fill:var(--ink)">${m===21?f(v,1):f(v)}${m===21||v==null?"":`<tspan style="font-size:19px">%</tspan>`}</text></svg>${n}</div>`).join("")}</div><div><b>${msg[0]}</b><p class="mut">${msg[1]}</p>${last.d&&last.d!==today()?`<p class="mut">Latest day: ${short(last.d)}</p>`:""}</div></div>
   <h2>Must do today</h2><p class="mut">${all?"All done. Good work today.":`${n} of ${T.must.length} done. These matter most for you today.`}</p>
   <div class="card must gap">${list(T.must)}</div>
   ${T.more.length?`<h3 style="margin:22px 0 8px">If you have time</h3><div class="card">${list(T.more)}</div>`:""}
