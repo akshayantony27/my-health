@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="ml"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex"><meta name="referrer" content="no-referrer"><title>My Health</title>
+<style>
+:root{--bg:#f9f9f9;--card:#fff;--ink:#191919;--mut:#666;--line:#e7e7e7;--base:#c2c2c2;--s:#257de0;--soft:#eaf2fc;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0b0b0b;--card:#191919;--ink:#efefef;--mut:#9c9c9c;--line:#303030;--base:#474747;--s:#338ced;--soft:#14263a;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,"Noto Sans Malayalam",sans-serif}
+main{max-width:1040px;margin:auto;padding:16px 16px 60px}h1{font-size:22px;margin:0}h2{font-size:18px;margin:32px 0 10px}p{margin:6px 0}
+.mut{color:var(--mut);font-size:14px}.row{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;min-width:0}
+.grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}.tiles{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(140px,1fr))}
+.big{font-size:30px;font-weight:650;line-height:1.2}.big small{font-size:14px;font-weight:400;color:var(--mut)}
+button,.btn{font:inherit;min-height:44px;padding:8px 16px;border-radius:10px;border:1px solid var(--base);background:var(--card);color:var(--ink);cursor:pointer;text-decoration:none;display:inline-block}
+.pri{background:#1b64be;border-color:#1b64be;color:#fff}button[aria-pressed=true]{background:var(--soft);border-color:var(--s)}
+input,select,textarea{font:inherit;min-height:44px;width:100%;padding:8px 10px;border-radius:10px;border:1px solid var(--base);background:var(--bg);color:var(--ink)}
+label{display:block;margin:8px 0}.task{display:flex;gap:12px;padding:12px 0;border-top:1px solid var(--line);margin:0;cursor:pointer}.task:first-child{border:0}
+.task input{width:24px;height:24px;min-height:0;flex:none;margin-top:2px}.task.done b{text-decoration:line-through;color:var(--mut)}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:8px 0}.bar i{display:block;height:100%;background:var(--s)}
+svg{display:block;width:100%;touch-action:pan-y}svg text{fill:var(--mut);font-size:12px}.tip{min-height:22px;font-size:14px}
+code{overflow-wrap:anywhere;background:var(--soft);padding:2px 6px;border-radius:6px}.note{border-left:4px solid #fbb315}.scroll{overflow:auto;max-height:420px}
+table{border-collapse:collapse;font-size:14px;white-space:nowrap}td,th{padding:6px 10px;border-bottom:1px solid var(--line);text-align:right}td:first-child,th:first-child{text-align:left}
+summary{cursor:pointer;min-height:44px;padding:8px 0;font-weight:600}[hidden]{display:none!important}
+</style></head><body><main id="app"></main>
+<script>
+"use strict";
+const $=(s,e=document)=>e.querySelector(s),app=$("#app"),esc=s=>String(s).replace(/[&<>"']/g,c=>"&#"+c.charCodeAt(0)+";");
+const mem={};const store={get(k,d){try{const v=localStorage.getItem("mh_"+k);return v==null?(k in mem?mem[k]:d):JSON.parse(v)}catch{return k in mem?mem[k]:d}},set(k,v){mem[k]=v;try{localStorage.setItem("mh_"+k,JSON.stringify(v))}catch{}},del(k){delete mem[k];try{localStorage.removeItem("mh_"+k)}catch{}}};
+const onGh=location.hostname.endsWith(".github.io"),owner=location.hostname.split(".")[0],repo=location.pathname.split("/")[1]&&!/\.html$/.test(location.pathname.split("/")[1])?location.pathname.split("/")[1]:location.hostname;
+const site=location.origin+location.pathname.replace(/index\.html$/,""),ghRepo=`https://github.com/${owner}/${repo}`;
+const pad=n=>String(n).padStart(2,"0"),iso=d=>d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()),today=()=>iso(new Date());
+const back=n=>{const d=new Date();d.setDate(d.getDate()-n);return iso(d)},short=d=>new Date(d+"T12:00").toLocaleDateString("en-GB",{day:"numeric",month:"short"});
+const avg=a=>{a=a.filter(x=>x!=null);return a.length?a.reduce((x,y)=>x+y,0)/a.length:null},f=(x,d=0)=>x==null?"–":x.toLocaleString("en-US",{maximumFractionDigits:d});
+let DATA,DEMO=false,range=30;
+
+/* ---------- open the encrypted data ---------- */
+async function unlock(b64,pass){
+  const b=Uint8Array.from(atob(b64.trim()),c=>c.charCodeAt(0)),k=await crypto.subtle.importKey("raw",new TextEncoder().encode(pass),"PBKDF2",false,["deriveKey"]);
+  const key=await crypto.subtle.deriveKey({name:"PBKDF2",salt:b.slice(0,16),iterations:600000,hash:"SHA-256"},k,{name:"AES-GCM",length:256},false,["decrypt"]);
+  const p=await crypto.subtle.decrypt({name:"AES-GCM",iv:b.slice(16,28)},key,b.slice(28));
+  return JSON.parse(await new Response(new Blob([p]).stream().pipeThrough(new DecompressionStream("gzip"))).text());
+}
+async function getEnc(){
+  const u=["data.enc?t="+Date.now()];if(onGh)u.unshift(`https://raw.githubusercontent.com/${owner}/${repo}/HEAD/data.enc?t=${Date.now()}`);
+  for(const x of u)try{const r=await fetch(x,{cache:"no-store"});if(r.ok)return await r.text()}catch{}
+  return null;
+}
+/* ---------- demo ---------- */
+function demo(){
+  let s=7;const R=()=>(s=(s*16807)%2147483647)/2147483647,days=[],workouts=[];
+  for(let i=89;i>=0;i--){const t=(90-i)/90,sl=6.6+t*.7+R()*1.6,hrv=30+t*5+R()*9;days.push({d:back(i),rec:Math.round(35+t*20+R()*40),hrv:+hrv.toFixed(1),rhr:Math.round(72-t*5+R()*5),spo2:+(95+R()*3).toFixed(1),temp:+(33.5+R()).toFixed(1),strain:+(4+R()*9).toFixed(1),steps:Math.round(3500+t*2500+R()*3000),sleep:+sl.toFixed(2),light:+(sl*.55).toFixed(2),deep:+(sl*.2).toFixed(2),rem:+(sl*.25).toFixed(2),awake:.6,need:8,perf:Math.round(70+R()*28),cons:Math.round(60+R()*30),eff:Math.round(84+R()*12),rr:+(14+R()).toFixed(1),wake:400+Math.round(R()*50),open:i===0});
+    if(R()>.55)workouts.push({d:back(i),sport:R()>.6?"weightlifting":"walking",min:20+Math.round(R()*25),z13:Math.round(8+R()*20),z45:0,strength:false})}
+  workouts.forEach(w=>w.strength=w.sport==="weightlifting");return{updated:new Date().toISOString(),days,workouts};
+}
+/* ---------- today's small tasks ---------- */
+function tasks(){
+  const D=DATA.days,last=D.at(-1),t=last&&last.d===today()?last:null,L7=D.filter(x=>x.d>=back(7)&&x.d<today()),W=DATA.workouts.filter(x=>x.d>back(7)),pain=store.get("pain")===today();
+  const rec=t?.rec??null,red=rec!=null&&rec<34,green=rec!=null&&rec>=67,out=[];
+  const wakes=L7.map(x=>x.wake).filter(x=>x!=null).sort((a,b)=>a-b),wk=wakes.length?wakes[wakes.length>>1]:null;
+  const hh=m=>{m=((Math.round(m/5)*5)%1440+1440)%1440;return`${(m/60|0)%12||12}:${pad(m%60)} ${m<720?"AM":"PM"}`};
+  if(pain){out.push(["rest","ഇന്ന് workout ഒഴിവാക്കി വിശ്രമിക്കുക","വേദനയോ അസുഖമോ തുടർന്നാൽ doctor-നെയോ physio-യെയോ കാണുക","Recovery"])}
+  else{
+    const st=W.filter(x=>x.strength),stToday=st.some(x=>x.d===today());
+    if(stToday||(!red&&st.length<2&&!st.some(x=>x.d===back(1))))out.push(["strength",green||rec==null?"25 മിനിറ്റ് full-body strength":"15 മിനിറ്റ് ലഘുവായ strength","Squat, push-up, row: 2–3 sets വീതം. WHOOP-ൽ log ചെയ്യുക","WHOOP Age",stToday]);
+    const z=W.reduce((a,x)=>a+x.z13,0),zT=W.filter(x=>x.d===today()).reduce((a,x)=>a+x.z13,0),goal=green?20:10;
+    if(red)out.push(["gentle","5 മിനിറ്റ് stretching മാത്രം","Recovery ചുവപ്പാണ്. ഇന്ന് കഠിന workout വേണ്ട","Recovery"]);
+    else if(z<150||zT)out.push(["cardio",`${goal} മിനിറ്റ് easy cardio`,`സംസാരിക്കാൻ പറ്റുന്ന വേഗത്തിൽ. കഴിഞ്ഞ 7 ദിവസം: Zone 1–3 ൽ ${z} മിനിറ്റ്`,"VO₂ Max",zT>=goal]);
+    const a=avg(L7.map(x=>x.steps));if(a!=null&&!red){const g=Math.max(3000,Math.min(8000,Math.round(a*1.1/250)*250));out.push(["steps",`${f(g)} steps നടക്കുക`,`ഇതുവരെ ${f(t?.steps??0)}. നിങ്ങളുടെ 7 ദിവസ ശരാശരി ${f(a)}`,"WHOOP Age",(t?.steps??0)>=g])}
+  }
+  const early=red||(t?.sleep!=null&&t.sleep<6)?30:0;
+  out.push(["sleep",wk!=null?`${hh(wk-510-early)}-ന് കിടക്കുക`:"8 മണിക്കൂർ ഉറങ്ങാൻ സമയം മാറ്റിവയ്ക്കുക",wk!=null?`സാധാരണ ${hh(wk)}-ന് എഴുന്നേൽക്കുന്നതനുസരിച്ച്${early?". ഉറക്കം/Recovery കുറവായതിനാൽ 30 മിനിറ്റ് നേരത്തെ":""}`:"എന്നും ഒരേ സമയം എഴുന്നേൽക്കുക","HRV"]);
+  const kg=man("weight").at(-1);if(kg)out.push(["protein",`${Math.round(kg.v*1.6)} g protein കഴിക്കുക`,`${kg.v} kg × 1.6 g. 3–4 നേരമായി കഴിക്കുക`,"Muscle"]);
+  if([1,3,5].includes(new Date().getDay()))out.push(["weigh","രാവിലെ തൂക്കം നോക്കുക","ഭക്ഷണത്തിന് മുമ്പ്. താഴെ enter ചെയ്യുക","Weight",man("weight").some(x=>x.d===today())]);
+  return{out,rec,red,green,fresh:!!t};
+}
+const man=k=>(DEMO?demoMan:store.get("manual",[])).filter(x=>x.k===k).sort((a,b)=>a.d.localeCompare(b.d));
+const demoMan=[70,56,42,28,14,0].flatMap((n,i)=>[{k:"vo2",d:back(n),v:38+i*.6},{k:"age",d:back(n),v:+(36-i*.4).toFixed(1)},{k:"weight",d:back(n),v:+(64+i*.3).toFixed(1)}]);
+/* ---------- charts ---------- */
+const charts=[];
+function chart(host,o){
+  const pts=o.pts.filter(p=>p.v!=null),el=document.createElement("div");el.className="card";host.append(el);
+  const head=`<div class="row"><b>${o.t}</b><span class="mut">${o.u}</span></div>`;
+  if(pts.length<1){el.innerHTML=head+`<p class="mut">${o.empty||"Data ഇല്ല"}</p>`;return}
+  charts.push(()=>{
+    const w=Math.max(240,el.clientWidth-34),h=170,l=38,b=22,top=12,V=pts.map(p=>p.v),t0=Date.parse(pts[0].d),t1=Date.parse(pts.at(-1).d);
+    let lo=o.bar?0:Math.min(...V),hi=Math.max(...V,o.goal??-1e9);if(!o.bar){if(o.goal!=null)lo=Math.min(lo,o.goal);const m=(hi-lo||2)*.15;lo-=m;hi+=m}else hi=hi*1.08||1;if(o.max){hi=o.max;lo=0}
+    const n=Math.round((t1-t0)/864e5/(o.step||1))+1,slot=(w-l-8)/n,x=p=>n<2?l+(w-l)/2:l+4+slot*((Date.parse(p.d)-t0)/864e5/(o.step||1)+.5),y=v=>top+(h-b-top)*(1-(v-lo)/(hi-lo)),bw=Math.min(24,Math.max(1.5,slot-2));
+    const dec=hi-lo<12?1:0;let g="";
+    for(let i=0;i<3;i++){const v=lo+(hi-lo)*i/2;g+=`<line x1="${l}" x2="${w}" y1="${y(v)}" y2="${y(v)}" stroke="var(--${i?"line":"base"})"/><text x="${l-6}" y="${y(v)+4}" text-anchor="end">${v>=1000?f(v/1000,1)+"k":f(v,dec)}</text>`}
+    if(o.bar)pts.forEach(p=>{const H=Math.max(1,h-b-y(p.v)),r=Math.min(4,bw/2,H);g+=`<path d="M${x(p)-bw/2} ${h-b}v${-(H-r)}q0 ${-r} ${r} ${-r}h${bw-2*r}q${r} 0 ${r} ${r}v${H-r}z" fill="${o.col?o.col(p.v):"var(--s)"}"/>`});
+    else{let path="",pr;pts.forEach(p=>{path+=(pr&&(Date.parse(p.d)-Date.parse(pr.d))<=(o.gap||3)*864e5?"L":"M")+x(p).toFixed(1)+" "+y(p.v).toFixed(1);pr=p});g+=`<path d="${path}" fill="none" stroke="var(--s)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>`;if(pts.length<16)pts.forEach(p=>g+=`<circle cx="${x(p)}" cy="${y(p.v)}" r="4" fill="var(--s)" stroke="var(--card)" stroke-width="2"/>`)}
+    if(o.goal!=null)g+=`<line x1="${l}" x2="${w}" y1="${y(o.goal)}" y2="${y(o.goal)}" stroke="var(--mut)" stroke-dasharray="4 4"/>`;
+    g+=`<text x="${l}" y="${h-4}">${short(pts[0].d)}</text>`+(pts.length>1?`<text x="${w}" y="${h-4}" text-anchor="end">${short(pts.at(-1).d)}</text>`:"");
+    const show=p=>`${o.week?short(p.d)+" മുതൽ 7 ദിവസം":short(p.d)}: <b>${f(p.v,o.dec??0)} ${o.u}</b>${o.lab?" · "+o.lab(p.v):""}`;
+    el.innerHTML=head+`<div class="tip">${show(pts.at(-1))}</div><svg viewBox="0 0 ${w} ${h}" height="${h}" role="img" aria-label="${o.t}, ${o.u}. Average ${f(avg(V),1)}">${g}<line class="cur" y1="${top}" y2="${h-b}" stroke="var(--mut)" hidden/></svg><div class="mut">ശരാശരി ${f(avg(V),o.dec??0)}${o.goal!=null?` · - - ലക്ഷ്യം ${f(o.goal,1)}`:""}${o.n?" · "+o.n:""}</div>`;
+    const sv=$("svg",el),cur=$(".cur",el),tip=$(".tip",el),mv=e=>{const q=(e.clientX-sv.getBoundingClientRect().left)*w/sv.clientWidth,p=pts.reduce((a,c)=>Math.abs(x(c)-q)<Math.abs(x(a)-q)?c:a);cur.removeAttribute("hidden");cur.setAttribute("x1",x(p));cur.setAttribute("x2",x(p));tip.innerHTML=show(p)};
+    sv.onpointermove=mv;sv.onpointerdown=mv;sv.onpointerleave=()=>{cur.setAttribute("hidden","");tip.innerHTML=show(pts.at(-1))};
+  });
+}
+const recName=v=>v>=67?"പച്ച":v>=34?"മഞ്ഞ":"ചുവപ്പ്",recCol=v=>v>=67?"#0aac23":v>=34?"#fbb315":"#dc3c3d";
+function weeks(fn){const out=[];for(let i=Math.ceil(Math.max(range,28)/7)-1;i>=0;i--){const a=back(i*7+6),b=back(i*7);if(DATA.days[0]&&b>=DATA.days[0].d)out.push({d:a,v:fn(DATA.workouts.filter(w=>w.d>=a&&w.d<=b))})}return out}
+function drawCharts(){
+  const c=$("#charts");c.innerHTML="";charts.length=0;const D=DATA.days.filter(x=>x.d>back(range)),p=k=>D.map(x=>({d:x.d,v:x[k]})),done=k=>D.filter(x=>!x.open).map(x=>({d:x.d,v:x[k]}));
+  chart(c,{t:"Recovery",u:"%",pts:p("rec"),bar:1,max:100,col:recCol,lab:recName});
+  chart(c,{t:"HRV",u:"ms",pts:p("hrv"),dec:1,n:"കൂടുന്നത് നല്ലത്"});
+  chart(c,{t:"Resting heart rate",u:"bpm",pts:p("rhr"),n:"കുറയുന്നത് നല്ലത്"});
+  const m=k=>man(k).map(x=>({d:x.d,v:x.v})),e="താഴെ ‘WHOOP app-ലെ സംഖ്യ ചേർക്കുക’ ഉപയോഗിച്ച് ചേർക്കുക";
+  chart(c,{t:"VO₂ Max",u:"mL/kg/min",pts:m("vo2"),dec:1,gap:99,empty:e});
+  chart(c,{t:"WHOOP Age",u:"വയസ്സ്",pts:m("age"),dec:1,gap:99,empty:e});
+  chart(c,{t:"ഉറക്കം",u:"മണിക്കൂർ",pts:p("sleep"),bar:1,dec:1,goal:8});
+  chart(c,{t:"Deep sleep",u:"മണിക്കൂർ",pts:p("deep"),bar:1,dec:1});
+  chart(c,{t:"REM sleep",u:"മണിക്കൂർ",pts:p("rem"),bar:1,dec:1});
+  chart(c,{t:"Sleep consistency",u:"%",pts:p("cons"),goal:80});
+  chart(c,{t:"Steps",u:"steps",pts:done("steps"),bar:1});
+  chart(c,{t:"Strain",u:"/ 21",pts:done("strain"),bar:1,dec:1});
+  chart(c,{t:"Zone 1–3 cardio, ആഴ്ചയിൽ",u:"മിനിറ്റ്",pts:weeks(w=>w.reduce((a,x)=>a+x.z13,0)),bar:1,step:7,week:1,goal:150});
+  chart(c,{t:"Strength, ആഴ്ചയിൽ",u:"sessions",pts:weeks(w=>w.filter(x=>x.strength).length),bar:1,step:7,week:1,goal:2});
+  chart(c,{t:"തൂക്കം",u:"kg",pts:m("weight"),dec:1,gap:99,goal:DEMO?70:store.get("kgGoal"),empty:e});
+  chart(c,{t:"Respiratory rate",u:"/ മിനിറ്റ്",pts:p("rr"),dec:1});
+  chart(c,{t:"Blood oxygen",u:"%",pts:p("spo2"),dec:1});
+  chart(c,{t:"Skin temperature",u:"°C",pts:p("temp"),dec:1});
+  charts.forEach(x=>x());
+  const K=[["rec","Recovery %"],["hrv","HRV ms"],["rhr","RHR"],["sleep","Sleep h"],["cons","Consist. %"],["steps","Steps"],["strain","Strain"],["rr","Resp."],["spo2","SpO₂ %"],["temp","Temp °C"]];
+  $("#tbl").innerHTML=`<table><tr><th>തീയതി</th>${K.map(k=>`<th>${k[1]}</th>`).join("")}</tr>${[...D].reverse().map(x=>`<tr><td>${short(x.d)}</td>${K.map(k=>`<td>${f(x[k[0]],1)}</td>`).join("")}</tr>`).join("")}</table>`;
+}
+/* ---------- dashboard ---------- */
+function render(){
+  const D=DATA.days,last=D.at(-1)||{},T=tasks(),key="done_"+today(),done=store.get(key,{}),hoursOld=(Date.now()-Date.parse(DATA.updated))/36e5;
+  const isDone=x=>x[4]||done[x[0]],n=T.out.filter(isDone).length;
+  const a=avg(D.filter(x=>x.d>back(7)).map(x=>x.hrv)),b=avg(D.filter(x=>x.d>back(37)&&x.d<=back(7)).map(x=>x.hrv)),dh=a!=null&&b!=null?a-b:null;
+  const tile=(t,v,u,s)=>`<div class="card"><div class="mut">${t}</div><div class="big">${v} <small>${u}</small></div><div class="mut">${s}</div></div>`;
+  const ages=man("age"),vo=man("vo2"),A0=ages[0],A=ages.at(-1);let goal=`<p>WHOOP app-ലെ WHOOP Age താഴെ ചേർത്താൽ progress ഇവിടെ കാണാം.</p>`;
+  if(A){const target=A0.v-10,got=A0.v-A.v,pc=Math.max(0,Math.min(100,got*10));goal=`<div class="big">${f(A.v,1)} <small>തുടക്കം ${f(A0.v,1)} → ലക്ഷ്യം ${f(target,1)}</small></div><div class="bar" role="progressbar" aria-valuenow="${Math.round(pc)}" aria-valuemin="0" aria-valuemax="100" aria-label="WHOOP Age progress"><i style="width:${pc}%"></i></div><p>${got>0?`${f(got,1)} വർഷം കുറഞ്ഞു`:got<0?`${f(-got,1)} വർഷം കൂടി`:"ഇതുവരെ മാറ്റമില്ല"}</p>`}
+  app.innerHTML=`<div class="row"><div><h1>My Health</h1><div class="mut">Update: ${new Date(DATA.updated).toLocaleString("en-GB",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}</div></div><div>${DEMO?`<button id="exit">Demo നിർത്തുക</button>`:`<button id="ref">Refresh</button> <button id="lock">Lock</button>`}</div></div>
+  ${DEMO?`<div class="card note" style="margin-top:12px"><b>ഇത് demo ആണ്.</b> ഈ സംഖ്യകൾ simulated ആണ്, നിങ്ങളുടെ data അല്ല.</div>`:""}
+  ${!DEMO&&hoursOld>8?`<div class="card note" style="margin-top:12px"><b>Data ${Math.round(hoursOld)} മണിക്കൂർ പഴയതാണ്.</b> <a href="${ghRepo}/actions">GitHub Actions</a>-ൽ error ഉണ്ടോ നോക്കുക.</div>`:""}
+  <h2>ഇന്ന് ചെയ്യേണ്ടത് <span class="mut">${n}/${T.out.length} കഴിഞ്ഞു</span></h2>
+  <div class="card"><div class="bar"><i style="width:${n/T.out.length*100}%"></i></div>${T.fresh&&T.rec!=null?"":`<p class="mut">ഇന്നത്തെ Recovery വന്നിട്ടില്ല. അതുവരെ സാധാരണ plan കാണിക്കുന്നു.</p>`}
+  ${T.out.map(x=>`<label class="task ${isDone(x)?"done":""}"><input type="checkbox" data-k="${x[0]}" ${isDone(x)?"checked":""} ${x[4]?"disabled":""}><span><b>${x[1]}</b><br><span class="mut">${x[2]} · ${x[3]}</span></span></label>`).join("")}
+  <button id="pain" aria-pressed="${store.get("pain")===today()}">ഇന്ന് വേദന / അസുഖം ഉണ്ട്</button></div>
+  <h2>ഇപ്പോഴത്തെ നില <span class="mut">${last.d?short(last.d):""}</span></h2>
+  <div class="tiles">${tile("Recovery",f(last.rec),"%",last.rec==null?"score വന്നിട്ടില്ല":`<span aria-hidden="true" style="color:${recCol(last.rec)}">●</span> ${recName(last.rec)}`)}${tile("HRV, 7 ദിവസം",f(a,1),"ms",dh==null?"താരതമ്യത്തിന് data പോരാ":`${dh>=0?"▲":"▼"} ${f(Math.abs(dh),1)} മുൻ 30 ദിവസത്തേക്കാൾ`)}${tile("ഉറക്കം",f(last.sleep,1),"h",`Consistency ${f(last.cons)}%`)}${tile("Resting HR",f(last.rhr),"bpm",`7 ദിവസം ${f(avg(D.filter(x=>x.d>back(7)).map(x=>x.rhr)),0)}`)}${tile("Strain",f(last.strain,1),"/ 21",last.open?"ഇന്ന് ഇതുവരെ":"")}${tile("Steps",f(last.steps),"",last.open?"ഇന്ന് ഇതുവരെ":"")}${tile("VO₂ Max",f(vo.at(-1)?.v,1),"",vo.length?short(vo.at(-1).d):"താഴെ ചേർക്കുക")}</div>
+  <h2>10 വയസ്സ് ലക്ഷ്യം</h2><div class="card">${goal}<p class="mut">WHOOP Age ഒരു estimate ആണ്. 10 വർഷം കുറയുമെന്ന് ഉറപ്പില്ല; ശരീരം 10 വയസ്സ് ചെറുപ്പമായി എന്ന തെളിവുമല്ല.</p></div>
+  <div class="row"><h2>Graphs</h2><div>${[7,30,90].map(r=>`<button data-r="${r}" aria-pressed="${r===range}">${r} ദിവസം</button>`).join(" ")}</div></div><p class="mut">Graph-ൽ തൊട്ടാൽ ആ ദിവസത്തെ സംഖ്യ കാണാം.</p><div class="grid" id="charts"></div>
+  <details><summary>എല്ലാം table ആയി കാണുക</summary><div class="scroll" id="tbl" tabindex="0"></div></details>
+  <h2>WHOOP app-ലെ സംഖ്യ ചേർക്കുക</h2><div class="card"><p class="mut">VO₂ Max, WHOOP Age എന്നിവ WHOOP API തരുന്നില്ല. ആഴ്ചയിൽ ഒരിക്കൽ ഇവിടെ enter ചെയ്യുക. ഇത് ഈ browser-ൽ മാത്രമേ save ആകൂ.</p>
+  <form id="man" class="tiles"><label>ഏത്<select name="k"><option value="vo2">VO₂ Max</option><option value="age">WHOOP Age</option><option value="weight">തൂക്കം (kg)</option></select></label><label>സംഖ്യ<input name="v" type="number" step="0.1" min="10" max="250" required></label><label>തീയതി<input name="d" type="date" value="${today()}" max="${today()}" required></label><label>&nbsp;<button class="pri" style="width:100%">Save</button></label></form>
+  <details><summary>Backup / import</summary><label>ഓരോ വരിയിലും: vo2,2026-12-22,42<textarea id="io" rows="6">${DEMO?"":esc(store.get("manual",[]).map(x=>[x.k,x.d,x.v].join(",")).join("\n"))}</textarea></label><label>തൂക്കം ലക്ഷ്യം (kg)<input id="kg" type="number" min="30" max="250" value="${DEMO?"":store.get("kgGoal")??""}"></label><button id="imp">Save</button><p id="msg" class="mut" role="status"></p></details></div>
+  <p class="mut">ഇത് wellness dashboard ആണ്, medical diagnosis അല്ല. നെഞ്ചുവേദന, ബോധക്ഷയം, കടുത്ത ശ്വാസംമുട്ടൽ എന്നിവ ഉണ്ടെങ്കിൽ score നോക്കാതെ ഉടൻ വൈദ്യസഹായം തേടുക.</p>`;
+  drawCharts();
+  app.querySelectorAll("[data-k]").forEach(i=>i.onchange=()=>{done[i.dataset.k]=i.checked;store.set(key,done);keep(render)});
+  app.querySelectorAll("[data-r]").forEach(b=>b.onclick=()=>{range=+b.dataset.r;keep(render)});
+  $("#pain").onclick=()=>{store.set("pain",store.get("pain")===today()?null:today());keep(render)};
+  if(DEMO)$("#exit").onclick=()=>{DEMO=false;start()};else{$("#lock").onclick=()=>{store.del("pass");sess=null;DATA=null;start()};$("#ref").onclick=()=>start()}
+  $("#man").onsubmit=e=>{e.preventDefault();if(DEMO)return alert("Demo-യിൽ save ചെയ്യാൻ പറ്റില്ല");const q=new FormData(e.target),r={k:q.get("k"),d:q.get("d"),v:+q.get("v")};store.set("manual",[...store.get("manual",[]).filter(x=>x.k!==r.k||x.d!==r.d),r]);keep(render)};
+  $("#imp").onclick=()=>{if(DEMO)return alert("Demo-യിൽ save ചെയ്യാൻ പറ്റില്ല");const L=$("#io").value.split("\n").map(x=>x.trim()).filter(Boolean),R=L.map(x=>x.split(",").map(y=>y.trim())),bad=R.findIndex(x=>!["vo2","age","weight"].includes(x[0])||!/^\d{4}-\d\d-\d\d$/.test(x[1])||isNaN(Date.parse(x[1]))||!(+x[2]>0));if(bad>=0){$("#msg").textContent=`വരി ${bad+1} ശരിയല്ല: ${L[bad]}`;return}store.set("manual",R.map(x=>({k:x[0],d:x[1],v:+x[2]})));store.set("kgGoal",+$("#kg").value||null);keep(render)};
+}
+function keep(fn){const y=scrollY;fn();scrollTo(0,y)}
+let rt;addEventListener("resize",()=>{clearTimeout(rt);rt=setTimeout(()=>charts.forEach(x=>x()),150)});
+/* ---------- first-time connect + login ---------- */
+const demoBtn=`<button id="demo">Demo കാണുക</button>`;
+function bindDemo(){$("#demo").onclick=()=>{DEMO=true;DATA=demo();render()}}
+function connect(msg){
+  app.innerHTML=`<h1>WHOOP connect ചെയ്യുക</h1><div class="card" style="margin-top:14px">${msg||""}<p>1. ഈ Redirect URL അതേപടി WHOOP Developer Dashboard-ൽ കൊടുക്കുക:</p><p><code>${esc(site)}</code></p><label>2. WHOOP Client ID<input id="cid" autocomplete="off" value="${esc(store.get("cid",""))}"></label><p class="mut">Client Secret ഇവിടെ ഒരിക്കലും കൊടുക്കരുത്. അത് GitHub Secrets-ൽ മാത്രം.</p><button class="pri" id="go">Connect WHOOP</button> ${demoBtn}</div>`;
+  bindDemo();$("#go").onclick=()=>{const c=$("#cid").value.trim();if(!c)return $("#cid").focus();store.set("cid",c);const s=Array.from(crypto.getRandomValues(new Uint8Array(4)),x=>x.toString(16).padStart(2,"0")).join("");store.set("state",s);
+    location.href="https://api.prod.whoop.com/oauth/oauth2/auth?"+new URLSearchParams({response_type:"code",client_id:c,redirect_uri:site,scope:"offline read:recovery read:cycles read:sleep read:workout",state:s})};
+}
+function showCode(code){
+  app.innerHTML=`<h1>ഒരു step കൂടി</h1><div class="card" style="margin-top:14px"><p>ഈ code copy ചെയ്യുക. ഇത് പെട്ടെന്ന് expire ആകാം, അതുകൊണ്ട് ഉടൻ ചെയ്യുക.</p><label>Code<input id="c" readonly value="${esc(code)}"></label><button class="pri" id="cp">Copy</button><ol><li><a href="${ghRepo}/actions/workflows/update.yml" target="_blank" rel="noopener">GitHub Actions തുറക്കുക</a></li><li>Run workflow അമർത്തുക</li><li>Code paste ചെയ്ത് പച്ച Run workflow അമർത്തുക</li><li>പച്ച ✓ വന്നാൽ താഴെ അമർത്തുക</li></ol><button id="ok">Dashboard തുറക്കുക</button></div>`;
+  $("#cp").onclick=async()=>{const i=$("#c");i.select();try{await navigator.clipboard.writeText(code)}catch{document.execCommand("copy")}$("#cp").textContent="Copied ✓"};$("#ok").onclick=()=>{location.href=site};
+}
+function login(enc,msg){
+  app.innerHTML=`<h1>My Health</h1><form class="card" style="margin-top:14px"><label>Site password<input id="pw" type="password" autocomplete="current-password" required></label><label><input type="checkbox" id="rem" style="width:20px;min-height:20px;height:20px;vertical-align:middle"> ഈ phone-ൽ ഓർത്തുവെക്കുക</label><p role="alert">${msg||""}</p><button class="pri">തുറക്കുക</button> <button type="button" id="demo">Demo കാണുക</button> <button type="button" id="re">WHOOP വീണ്ടും connect ചെയ്യുക</button></form>`;
+  bindDemo();$("#re").onclick=()=>connect();$("form").onsubmit=async e=>{e.preventDefault();const p=$("#pw").value.trim();try{DATA=await unlock(enc,p)}catch{return login(enc,"Password ശരിയല്ല.")}sess=p;if($("#rem").checked)store.set("pass",p);render()};
+}
+let sess;
+async function start(){
+  const q=new URLSearchParams(location.search);
+  if(q.get("error"))return connect(`<p role="alert"><b>WHOOP error:</b> ${esc(q.get("error_description")||q.get("error"))}</p>`);
+  if(q.get("code")){const ok=q.get("state")===store.get("state"),c=q.get("code");history.replaceState(null,"",site);if(!ok)return connect(`<p role="alert"><b>സുരക്ഷാ പരിശോധന ശരിയായില്ല.</b> ഇതേ browser-ൽ നിന്ന് വീണ്ടും connect ചെയ്യുക.</p>`);store.del("state");return showCode(c)}
+  if(!DATA)app.innerHTML="<p>Loading…</p>";
+  const enc=await getEnc();if(!enc)return connect();
+  const p=sess||store.get("pass");if(p)try{DATA=await unlock(enc,p);return render()}catch{}
+  login(enc);
+}
+start();
+</script></body></html>
