@@ -1,0 +1,39 @@
+name: Update WHOOP data
+on:
+  schedule:
+    - cron: "17 */2 * * *"   # every 2 hours
+  workflow_dispatch:
+    inputs:
+      code:
+        description: "First time only: paste the connect code from your website"
+        required: false
+        default: ""
+permissions:
+  contents: write
+concurrency:
+  group: whoop
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+      - name: Get WHOOP data
+        env:
+          WHOOP_CLIENT_ID: ${{ secrets.WHOOP_CLIENT_ID }}
+          WHOOP_CLIENT_SECRET: ${{ secrets.WHOOP_CLIENT_SECRET }}
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+          CONNECT_CODE: ${{ inputs.code }}
+        run: node update.mjs
+      - name: Save encrypted files
+        if: always()
+        run: |
+          for f in data.enc token.enc; do [ -f "$f" ] && git add "$f"; done
+          git diff --cached --quiet && exit 0
+          git config user.name "whoop-bot"
+          git config user.email "whoop-bot@users.noreply.github.com"
+          git commit -m "Update data"
+          git pull --rebase && git push
